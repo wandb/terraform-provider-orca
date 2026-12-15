@@ -1,4 +1,4 @@
-## 0.1.0 (Unreleased)
+## 3.0.0 (Unreleased)
 
 FEATURES:
 
@@ -16,4 +16,4 @@ BUG FIXES:
 
 NOTES:
 
-- Engines that include WB-39836 authorize the deployment variable and deployment variable value RPCs per deployment and reject requests without `deployment_id` with `PermissionDenied`. The first provider release after v2.2.1 is the minimum version for those engines; it also works with older engines, which ignore the field.
+- Engines that include WB-39836 authorize the deployment variable and deployment variable value RPCs per deployment and reject requests without `deployment_id` with `PermissionDenied`. v3.0.0 is the minimum provider version for those engines; it also works with older engines, which ignore the field.
