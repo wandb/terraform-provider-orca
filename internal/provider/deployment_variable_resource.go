@@ -174,8 +174,9 @@ func (r *DeploymentVariableResource) Delete(ctx context.Context, req resource.De
 	}
 
 	_, err := r.workspace.Deployment.DeleteDeploymentVariable(ctx, connect.NewRequest(&apiv1.DeleteDeploymentVariableRequest{
-		WorkspaceId: r.workspace.WorkspaceID(),
-		VariableId:  data.ID.ValueString(),
+		WorkspaceId:  r.workspace.WorkspaceID(),
+		VariableId:   data.ID.ValueString(),
+		DeploymentId: data.DeploymentId.ValueString(),
 	}))
 	if err != nil && !isNotFound(err) {
 		addConnectError(&resp.Diagnostics, "Failed to delete deployment variable", err)
