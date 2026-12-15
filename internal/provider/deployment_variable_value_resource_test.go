@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 	"github.com/hashicorp/terraform-plugin-testing/statecheck"
+	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 )
 
@@ -48,11 +49,18 @@ func TestAccDeploymentVariableValueResource(t *testing.T) {
 			{
 				RefreshState: true,
 			},
-			// ImportState: the resource supports import via passthrough id.
+			// ImportState: the import ID is "<variable_id>/<value_id>".
 			{
 				ResourceName:      "ctrlplane_deployment_variable_value.test",
 				ImportState:       true,
 				ImportStateVerify: true,
+				ImportStateIdFunc: func(s *terraform.State) (string, error) {
+					rs, ok := s.RootModule().Resources["ctrlplane_deployment_variable_value.test"]
+					if !ok {
+						return "", fmt.Errorf("ctrlplane_deployment_variable_value.test not found in state")
+					}
+					return rs.Primary.Attributes["variable_id"] + "/" + rs.Primary.ID, nil
+				},
 			},
 			// 2. Update step: change priority and literal_value.
 			{

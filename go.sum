@@ -1,11 +1,11 @@
-buf.build/gen/go/orca/orca/connectrpc/go v1.20.0-20260903194447-a924467be1b8.1 h1:TIHPVhrKuJRaEZZY5qixxfJb7uD5NUN6HQ13kRJG+Q8=
-buf.build/gen/go/orca/orca/connectrpc/go v1.20.0-20260903194447-a924467be1b8.1/go.mod h1:5DVM+5+kEUbS20eLov3K0nx57t8g55xlH7wbT1O2NL8=
-buf.build/gen/go/orca/orca/protocolbuffers/go v1.36.12-20260903194447-a924467be1b8.1 h1:bWSbMKI4lsn1ZuwSvzePVGliNAACauMMDv46EjKCojg=
-buf.build/gen/go/orca/orca/protocolbuffers/go v1.36.12-20260903194447-a924467be1b8.1/go.mod h1:NtE5u5mSuPH0FMiIKTkAksOKstbvwnPLgI/dnyHgvWk=
+buf.build/gen/go/orca/orca/connectrpc/go v1.21.1-20261215135954-fd787db8d3a1.1 h1:ywjUs7iMsLhVXtGDmWxngYZssvJLm42C/HkglvNOsCQ=
+buf.build/gen/go/orca/orca/connectrpc/go v1.21.1-20261215135954-fd787db8d3a1.1/go.mod h1:svguR3aCUMn7Wnq/9DWonTm/xaQCE3I1OZd7+6XO43E=
+buf.build/gen/go/orca/orca/protocolbuffers/go v1.36.12-20261215135954-fd787db8d3a1.2 h1:R4jZBgOBCrmvvFcS2a7pTM1BgGFUMs/cgA5MicEZSIo=
+buf.build/gen/go/orca/orca/protocolbuffers/go v1.36.12-20261215135954-fd787db8d3a1.2/go.mod h1:NtE5u5mSuPH0FMiIKTkAksOKstbvwnPLgI/dnyHgvWk=
 cel.dev/expr v0.25.1 h1:1KrZg61W6TWSxuNZ37Xy49ps13NUovb66QLprthtwi4=
 cel.dev/expr v0.25.1/go.mod h1:hrXvqGP6G6gyx8UAHSHJ5RGk//1Oj5nXQ2NI02Nrsg4=
-connectrpc.com/connect v1.20.0 h1:6TNDAB+WeNd2uolWNlYczB5E0KNNaVMNUEx8JEUsPmQ=
-connectrpc.com/connect v1.20.0/go.mod h1:A2ygJrukXwWy32vkCAAHNVguZrqZ+jeZ9rGRnGR4dN4=
+connectrpc.com/connect v1.21.1 h1:h2kacdlzXpZU2OQFSv98xkjYXNUSr/ptxmGVbS/+CRM=
+connectrpc.com/connect v1.21.1/go.mod h1:fhMcVJ5w6r/yTYhnkEbW6+sIF7OZ5Ay7KYgmfebh2ek=
 dario.cat/mergo v1.0.0 h1:AGCNq9Evsj31mOgNPcLyXc+4PNABt905YmuqPYYpBWk=
 dario.cat/mergo v1.0.0/go.mod h1:uNxQE+84aUszobStD9th8a29P2fMDhsBdgRYvZOxGmk=
 github.com/Microsoft/go-winio v0.6.2 h1:F2VQgta7ecxGYO8k3ZZz3RS8fVIXVxONVUPlNERoyfY=

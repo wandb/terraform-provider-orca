@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	apiv1 "buf.build/gen/go/orca/orca/protocolbuffers/go/orca/api/v1"
 	connect "connectrpc.com/connect"
@@ -69,8 +70,20 @@ func (r *DeploymentVariableValueResource) Metadata(ctx context.Context, req reso
 	resp.TypeName = req.ProviderTypeName + "_deployment_variable_value"
 }
 
+// ImportState expects "<variable_id>/<value_id>". The variable ID is required
+// because the first read resolves the owning deployment from it, and the
+// engine rejects a value read that does not name that deployment.
 func (r *DeploymentVariableValueResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+	variableID, valueID, ok := strings.Cut(req.ID, "/")
+	if !ok || variableID == "" || valueID == "" || strings.Contains(valueID, "/") {
+		resp.Diagnostics.AddError(
+			"Invalid import ID",
+			fmt.Sprintf("Expected an import ID in the form <variable_id>/<value_id>, got %q.", req.ID),
+		)
+		return
+	}
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), valueID)...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("variable_id"), variableID)...)
 }
 
 func (r *DeploymentVariableValueResource) Configure(ctx context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -182,6 +195,26 @@ func (r *DeploymentVariableValueResource) Schema(ctx context.Context, req resour
 	}
 }
 
+// resolveDeploymentID returns the ID of the deployment that owns variableID.
+// The engine authorizes the deployment variable value RPCs at the deployment
+// level and rejects requests without deployment_id, but a value only records
+// its variable, so the deployment is looked up through the (workspace-scoped)
+// GetDeploymentVariable RPC.
+func (r *DeploymentVariableValueResource) resolveDeploymentID(ctx context.Context, variableID string) (string, error) {
+	got, err := r.workspace.Deployment.GetDeploymentVariable(ctx, connect.NewRequest(&apiv1.GetDeploymentVariableRequest{
+		WorkspaceId: r.workspace.WorkspaceID(),
+		VariableId:  variableID,
+	}))
+	if err != nil {
+		return "", err
+	}
+	deploymentID := got.Msg.GetVariable().GetDeploymentId()
+	if deploymentID == "" {
+		return "", fmt.Errorf("deployment variable %q has no deployment ID in the server response", variableID)
+	}
+	return deploymentID, nil
+}
+
 func (r *DeploymentVariableValueResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
 	var data DeploymentVariableValueResourceModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &data)...)
@@ -238,8 +271,15 @@ func (r *DeploymentVariableValueResource) Create(ctx context.Context, req resour
 
 	selector := celStringPointer(data.ResourceSelector)
 
+	deploymentID, err := r.resolveDeploymentID(ctx, data.VariableId.ValueString())
+	if err != nil {
+		addConnectError(&resp.Diagnostics, "Failed to resolve the deployment of the deployment variable", err)
+		return
+	}
+
 	created, err := r.workspace.Deployment.UpsertDeploymentVariableValue(ctx, connect.NewRequest(&apiv1.UpsertDeploymentVariableValueRequest{
 		WorkspaceId:          r.workspace.WorkspaceID(),
+		DeploymentId:         deploymentID,
 		ValueId:              valueID,
 		DeploymentVariableId: data.VariableId.ValueString(),
 		Priority:             data.Priority.ValueInt64(),
@@ -261,8 +301,9 @@ func (r *DeploymentVariableValueResource) Create(ctx context.Context, req resour
 	data.ID = types.StringValue(valID)
 
 	got, err := r.workspace.Deployment.GetDeploymentVariableValue(ctx, connect.NewRequest(&apiv1.GetDeploymentVariableValueRequest{
-		WorkspaceId: r.workspace.WorkspaceID(),
-		ValueId:     valID,
+		WorkspaceId:  r.workspace.WorkspaceID(),
+		ValueId:      valID,
+		DeploymentId: deploymentID,
 	}))
 	if err != nil {
 		addConnectError(&resp.Diagnostics, "Failed to read deployment variable value after create", err)
@@ -284,9 +325,21 @@ func (r *DeploymentVariableValueResource) Read(ctx context.Context, req resource
 		return
 	}
 
+	deploymentID, err := r.resolveDeploymentID(ctx, data.VariableId.ValueString())
+	if err != nil {
+		// Deleting a variable deletes its values.
+		if isNotFound(err) {
+			resp.State.RemoveResource(ctx)
+			return
+		}
+		addConnectError(&resp.Diagnostics, "Failed to resolve the deployment of the deployment variable", err)
+		return
+	}
+
 	got, err := r.workspace.Deployment.GetDeploymentVariableValue(ctx, connect.NewRequest(&apiv1.GetDeploymentVariableValueRequest{
-		WorkspaceId: r.workspace.WorkspaceID(),
-		ValueId:     data.ID.ValueString(),
+		WorkspaceId:  r.workspace.WorkspaceID(),
+		ValueId:      data.ID.ValueString(),
+		DeploymentId: deploymentID,
 	}))
 	if err != nil {
 		if isNotFound(err) {
@@ -355,8 +408,15 @@ func (r *DeploymentVariableValueResource) Update(ctx context.Context, req resour
 
 	selector := celStringPointer(data.ResourceSelector)
 
+	deploymentID, err := r.resolveDeploymentID(ctx, data.VariableId.ValueString())
+	if err != nil {
+		addConnectError(&resp.Diagnostics, "Failed to resolve the deployment of the deployment variable", err)
+		return
+	}
+
 	upserted, err := r.workspace.Deployment.UpsertDeploymentVariableValue(ctx, connect.NewRequest(&apiv1.UpsertDeploymentVariableValueRequest{
 		WorkspaceId:          r.workspace.WorkspaceID(),
+		DeploymentId:         deploymentID,
 		ValueId:              data.ID.ValueString(),
 		DeploymentVariableId: data.VariableId.ValueString(),
 		Priority:             data.Priority.ValueInt64(),
@@ -378,8 +438,9 @@ func (r *DeploymentVariableValueResource) Update(ctx context.Context, req resour
 	data.ID = types.StringValue(valID)
 
 	got, err := r.workspace.Deployment.GetDeploymentVariableValue(ctx, connect.NewRequest(&apiv1.GetDeploymentVariableValueRequest{
-		WorkspaceId: r.workspace.WorkspaceID(),
-		ValueId:     valID,
+		WorkspaceId:  r.workspace.WorkspaceID(),
+		ValueId:      valID,
+		DeploymentId: deploymentID,
 	}))
 	if err != nil {
 		addConnectError(&resp.Diagnostics, "Failed to read deployment variable value after update", err)
@@ -401,9 +462,20 @@ func (r *DeploymentVariableValueResource) Delete(ctx context.Context, req resour
 		return
 	}
 
-	_, err := r.workspace.Deployment.DeleteDeploymentVariableValue(ctx, connect.NewRequest(&apiv1.DeleteDeploymentVariableValueRequest{
-		WorkspaceId: r.workspace.WorkspaceID(),
-		ValueId:     data.ID.ValueString(),
+	deploymentID, err := r.resolveDeploymentID(ctx, data.VariableId.ValueString())
+	if err != nil {
+		// Deleting a variable deletes its values: nothing is left to delete.
+		if isNotFound(err) {
+			return
+		}
+		addConnectError(&resp.Diagnostics, "Failed to resolve the deployment of the deployment variable", err)
+		return
+	}
+
+	_, err = r.workspace.Deployment.DeleteDeploymentVariableValue(ctx, connect.NewRequest(&apiv1.DeleteDeploymentVariableValueRequest{
+		WorkspaceId:  r.workspace.WorkspaceID(),
+		ValueId:      data.ID.ValueString(),
+		DeploymentId: deploymentID,
 	}))
 	if err != nil && !isNotFound(err) {
 		addConnectError(&resp.Diagnostics, "Failed to delete deployment variable value", err)
