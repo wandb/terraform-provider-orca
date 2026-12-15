@@ -82,6 +82,33 @@ func (r *DeploymentVariableValueResource) ImportState(ctx context.Context, req r
 		)
 		return
 	}
+
+	// The read that follows import takes variable_id from the server, so a
+	// value of another variable in the same deployment would import cleanly
+	// under the wrong variable. Check the pair here, where it is an error,
+	// instead of in Read, where a changed variable_id is ordinary drift.
+	deploymentID, err := r.resolveDeploymentID(ctx, variableID)
+	if err != nil {
+		addConnectError(&resp.Diagnostics, "Failed to resolve the deployment of the deployment variable", err)
+		return
+	}
+	got, err := r.workspace.Deployment.GetDeploymentVariableValue(ctx, connect.NewRequest(&apiv1.GetDeploymentVariableValueRequest{
+		WorkspaceId:  r.workspace.WorkspaceID(),
+		ValueId:      valueID,
+		DeploymentId: deploymentID,
+	}))
+	if err != nil {
+		addConnectError(&resp.Diagnostics, "Failed to read deployment variable value", err)
+		return
+	}
+	if actual := got.Msg.GetValue().GetDeploymentVariableId(); actual != variableID {
+		resp.Diagnostics.AddError(
+			"Invalid import ID",
+			fmt.Sprintf("Deployment variable value %q belongs to variable %q, not %q.", valueID, actual, variableID),
+		)
+		return
+	}
+
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), valueID)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("variable_id"), variableID)...)
 }

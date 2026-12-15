@@ -36,6 +36,9 @@ type deploymentVariableValueFakeClient struct {
 
 	variableErr error
 	getErr      error
+	// valueVariableID overrides the variable the server says the value
+	// belongs to; empty means testVariableID.
+	valueVariableID string
 
 	variableReqs []*apiv1.GetDeploymentVariableRequest
 	getReqs      []*apiv1.GetDeploymentVariableValueRequest
@@ -58,8 +61,12 @@ func (c *deploymentVariableValueFakeClient) GetDeploymentVariableValue(_ context
 	if c.getErr != nil {
 		return nil, c.getErr
 	}
+	variableID := testVariableID
+	if c.valueVariableID != "" {
+		variableID = c.valueVariableID
+	}
 	return connect.NewResponse(&apiv1.GetDeploymentVariableValueResponse{Value: &apiv1.DeploymentVariableValue{
-		Id: req.Msg.GetValueId(), DeploymentVariableId: testVariableID, Priority: 100, Value: structpb.NewStringValue("us-east"),
+		Id: req.Msg.GetValueId(), DeploymentVariableId: variableID, Priority: 100, Value: structpb.NewStringValue("us-east"),
 	}}), nil
 }
 
@@ -260,10 +267,10 @@ func TestDeploymentVariableValueResourceDeleteSkipsValueOfDeletedVariable(t *tes
 	}
 }
 
-func importDeploymentVariableValue(t *testing.T, id string) resource.ImportStateResponse {
+func importDeploymentVariableValue(t *testing.T, client *deploymentVariableValueFakeClient, id string) resource.ImportStateResponse {
 	t.Helper()
 	ctx := context.Background()
-	r := &DeploymentVariableValueResource{}
+	r := &DeploymentVariableValueResource{workspace: &api.WorkspaceClient{ID: uuid.New(), Deployment: client}}
 	var schemaResp resource.SchemaResponse
 	r.Schema(ctx, resource.SchemaRequest{}, &schemaResp)
 	resp := resource.ImportStateResponse{State: tfsdk.State{
@@ -277,7 +284,8 @@ func importDeploymentVariableValue(t *testing.T, id string) resource.ImportState
 // The first read after import must already know the variable, because the
 // deployment the engine authorizes against is resolved from it.
 func TestDeploymentVariableValueResourceImportSetsVariableAndValueID(t *testing.T) {
-	resp := importDeploymentVariableValue(t, testVariableID+"/"+testValueID)
+	client := &deploymentVariableValueFakeClient{}
+	resp := importDeploymentVariableValue(t, client, testVariableID+"/"+testValueID)
 	if resp.Diagnostics.HasError() {
 		t.Fatal(resp.Diagnostics)
 	}
@@ -297,10 +305,64 @@ func TestDeploymentVariableValueResourceImportSetsVariableAndValueID(t *testing.
 func TestDeploymentVariableValueResourceImportRejectsMalformedID(t *testing.T) {
 	for _, id := range []string{testValueID, "", "/", testVariableID + "/", "/" + testValueID, "a/b/c"} {
 		t.Run(id, func(t *testing.T) {
-			resp := importDeploymentVariableValue(t, id)
+			client := &deploymentVariableValueFakeClient{}
+			resp := importDeploymentVariableValue(t, client, id)
 			if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "<variable_id>/<value_id>") {
 				t.Fatalf("want an import ID format error, got %v", resp.Diagnostics)
 			}
+			if len(client.variableReqs)+len(client.getReqs) != 0 {
+				t.Fatal("a malformed import ID must not reach the API")
+			}
 		})
+	}
+}
+
+// A value of another variable in the same deployment passes the engine's
+// deployment check, so the read would succeed and quietly rewrite variable_id
+// in state. Import must reject the pair instead.
+func TestDeploymentVariableValueResourceImportRejectsValueOfOtherVariable(t *testing.T) {
+	client := &deploymentVariableValueFakeClient{valueVariableID: "other-variable-id"}
+	resp := importDeploymentVariableValue(t, client, testVariableID+"/"+testValueID)
+	want := `value "value-id" belongs to variable "other-variable-id", not "variable-id"`
+	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), want) {
+		t.Fatalf("want error containing %q, got %v", want, resp.Diagnostics)
+	}
+	if len(client.getReqs) != 1 || client.getReqs[0].GetValueId() != testValueID || client.getReqs[0].GetDeploymentId() != testDeploymentID {
+		t.Fatalf("import must read the value in the variable's deployment, got %v", client.getReqs)
+	}
+}
+
+func TestDeploymentVariableValueResourceImportReportsMissingValue(t *testing.T) {
+	notFound := connect.NewError(connect.CodeNotFound, errors.New("not found"))
+	for name, client := range map[string]*deploymentVariableValueFakeClient{
+		"variable": {variableErr: notFound},
+		"value":    {getErr: notFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp := importDeploymentVariableValue(t, client, testVariableID+"/"+testValueID)
+			if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Summary(), "Not found") {
+				t.Fatalf("want a not found error, got %v", resp.Diagnostics)
+			}
+		})
+	}
+}
+
+// Refresh is not import: Read keeps following the server's variable_id.
+func TestDeploymentVariableValueResourceReadFollowsServerVariableID(t *testing.T) {
+	ctx := context.Background()
+	client := &deploymentVariableValueFakeClient{valueVariableID: "other-variable-id"}
+	r, state := newDeploymentVariableValueTest(t, client)
+
+	resp := resource.ReadResponse{State: state}
+	r.Read(ctx, resource.ReadRequest{State: state}, &resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatal(resp.Diagnostics)
+	}
+	var got DeploymentVariableValueResourceModel
+	if diags := resp.State.Get(ctx, &got); diags.HasError() {
+		t.Fatal(diags)
+	}
+	if got.VariableId.ValueString() != "other-variable-id" {
+		t.Fatalf("variable_id = %q, want %q", got.VariableId.ValueString(), "other-variable-id")
 	}
 }
